@@ -1,1 +1,37 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAFIA STAR Voice Test</title>
+</head>
+<body style="background:#111;color:white;text-align:center;padding:30px;font-family:sans-serif">
 
+<h2>آزمایش اتصال صوتی MAFIA STAR</h2>
+
+<p id="status">در حال اتصال...</p>
+
+<script src="https://mafia-star-voice.enzonic.dev/socket.io/socket.io.js"></script>
+
+<script>
+const status = document.getElementById("status");
+
+const socket = io("https://mafia-star-voice.enzonic.dev", {
+  transports: ["websocket", "polling"]
+});
+
+socket.on("connect", () => {
+  status.innerHTML = "✅ اتصال Socket.IO برقرار شد";
+});
+
+socket.on("connect_error", (error) => {
+  status.innerHTML = "❌ خطا در اتصال: " + error.message;
+});
+
+socket.on("disconnect", () => {
+  status.innerHTML = "ارتباط قطع شد";
+});
+</script>
+
+</body>
+</html>
