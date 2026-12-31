@@ -3,6 +3,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAFIA STAR Voice Test</title><style>
+* {
+  box-sizing: border-box;
+}
+
 body {
   background: #101010;
   color: white;
@@ -23,10 +27,17 @@ button {
   background: #d6ad55;
   color: black;
   font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 input {
   width: 80%;
+  max-width: 400px;
   background: #292929;
   color: white;
   border: 1px solid #d6ad55;
@@ -35,12 +46,17 @@ input {
 #status {
   margin: 20px;
   color: #e7c77b;
+  overflow-wrap: anywhere;
 }
-</style></head><body><h2>🎙️ آزمایش صدای MAFIA STAR</h2><input id="room" placeholder="نام اتاق" value="test-room"><br><input id="username" placeholder="نام بازیکن"><br><button id="joinBtn">ورود به اتاق و فعال‌سازی میکروفون</button>
-
-<br><button id="micBtn" disabled>خاموش کردن میکروفون</button>
-
-<p id="status">هنوز متصل نشده‌اید</p><div id="audioContainer"></div><script type="module">
+</style></head><body><h2>🎙️ آزمایش صدای MAFIA STAR</h2><input id="room" placeholder="نام اتاق" value="test-room">
+<br><input id="username" placeholder="نام بازیکن">
+<br><button id="joinBtn">
+ورود به اتاق و فعال‌سازی میکروفون
+</button><br><button id="micBtn" disabled>
+خاموش کردن میکروفون
+</button><br><button id="leaveBtn" disabled>
+خروج از اتاق
+</button><p id="status">هنوز متصل نشده‌اید</p><div id="audioContainer"></div><script type="module">
 
 import {
   Room,
@@ -48,14 +64,17 @@ import {
   createLocalAudioTrack
 } from "https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.esm.mjs";
 
-const SERVER_URL = "https://mafia-star-voice.enzonic.dev";
+// آدرس صحیح سرور Render
+const SERVER_URL = "https://mafia-star-voice.onrender.com";
 
 const status = document.getElementById("status");
 const joinBtn = document.getElementById("joinBtn");
 const micBtn = document.getElementById("micBtn");
+const leaveBtn = document.getElementById("leaveBtn");
+const audioContainer = document.getElementById("audioContainer");
 
-let room;
-let localTrack;
+let room = null;
+let localTrack = null;
 let micEnabled = true;
 
 joinBtn.onclick = async () => {
@@ -68,6 +87,7 @@ joinBtn.onclick = async () => {
       return;
     }
 
+    joinBtn.disabled = true;
     status.textContent = "در حال دریافت توکن...";
 
     const response = await fetch(SERVER_URL + "/get-token", {
@@ -87,13 +107,23 @@ joinBtn.onclick = async () => {
       throw new Error(data.error || "خطا در دریافت توکن");
     }
 
+    if (!data.token || !data.url) {
+      throw new Error("اطلاعات اتصال سرور ناقص است");
+    }
+
     room = new Room();
 
-    room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+    room.on(RoomEvent.TrackSubscribed, (track) => {
       if (track.kind === "audio") {
         const element = track.attach();
-        document.getElementById("audioContainer").appendChild(element);
+        audioContainer.appendChild(element);
+        element.autoplay = true;
+        element.play().catch(() => {});
       }
+    });
+
+    room.on(RoomEvent.TrackUnsubscribed, (track) => {
+      track.detach().forEach(element => element.remove());
     });
 
     room.on(RoomEvent.ParticipantConnected, (participant) => {
@@ -104,44 +134,98 @@ joinBtn.onclick = async () => {
       status.textContent = "بازیکن خارج شد: " + participant.identity;
     });
 
+    room.on(RoomEvent.Disconnected, () => {
+      status.textContent = "اتصال قطع شد";
+      resetButtons();
+    });
+
     status.textContent = "در حال اتصال به اتاق...";
 
     await room.connect(data.url, data.token);
+
+    status.textContent = "در حال فعال‌سازی میکروفون...";
 
     localTrack = await createLocalAudioTrack();
 
     await room.localParticipant.publishTrack(localTrack);
 
+    micEnabled = true;
+    micBtn.textContent = "خاموش کردن میکروفون";
+
     status.textContent = "✅ اتصال صوتی برقرار شد";
 
-    joinBtn.disabled = true;
     micBtn.disabled = false;
+    leaveBtn.disabled = false;
 
   } catch (error) {
     console.error(error);
     status.textContent = "❌ خطا: " + error.message;
+
+    if (room) {
+      room.disconnect();
+      room = null;
+    }
+
+    if (localTrack) {
+      localTrack.stop();
+      localTrack = null;
+    }
+
+    resetButtons();
   }
 };
 
 micBtn.onclick = async () => {
   if (!localTrack) return;
 
-  micEnabled = !micEnabled;
+  try {
+    micEnabled = !micEnabled;
 
-  await localTrack.mute();
+    if (micEnabled) {
+      await localTrack.unmute();
+    } else {
+      await localTrack.mute();
+    }
 
-  if (micEnabled) {
-    await localTrack.unmute();
+    micBtn.textContent = micEnabled
+      ? "خاموش کردن میکروفون"
+      : "روشن کردن میکروفون";
+
+    status.textContent = micEnabled
+      ? "🎙️ میکروفون روشن است"
+      : "🔇 میکروفون خاموش است";
+
+  } catch (error) {
+    console.error(error);
+    status.textContent = "خطا در تغییر وضعیت میکروفون";
+  }
+};
+
+leaveBtn.onclick = async () => {
+  if (localTrack) {
+    localTrack.stop();
+    localTrack = null;
   }
 
-  micBtn.textContent = micEnabled
-    ? "خاموش کردن میکروفون"
-    : "روشن کردن میکروفون";
+  if (room) {
+    room.disconnect();
+    room = null;
+  }
 
-  status.textContent = micEnabled
-    ? "🎙️ میکروفون روشن است"
-    : "🔇 میکروفون خاموش است";
+  audioContainer.innerHTML = "";
+
+  status.textContent = "از اتاق خارج شدید";
+
+  resetButtons();
 };
+
+function resetButtons() {
+  joinBtn.disabled = false;
+  micBtn.disabled = true;
+  leaveBtn.disabled = true;
+  micEnabled = true;
+  micBtn.textContent = "خاموش کردن میکروفون";
+}
 
 </script></body>
 </html>
